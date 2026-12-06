@@ -1,0 +1,28 @@
+# Render Blueprint: bot + reyting API (bepul web servis) va bepul Postgres.
+# Render → New → Blueprint → shu repo. BOT_TOKEN ni Render o'zi so'raydi (sync: false).
+services:
+  - type: web
+    name: gisht-ovchisi-bot
+    runtime: python
+    plan: free
+    rootDir: bot
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: BOT_TOKEN
+        sync: false
+      - key: WEBAPP_URL
+        value: https://bekmurod21.github.io/gisht-ovchisi/
+      - key: WEBAPP_ORIGIN
+        value: https://bekmurod21.github.io
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gisht-ovchisi-db
+          property: connectionString
+
+databases:
+  - name: gisht-ovchisi-db
+    plan: free

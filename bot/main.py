@@ -1,15 +1,21 @@
-"""Bot (/start + "O'ynash" tugmasi) va reyting API bitta jarayonda."""
+"""Bot (/start + "O'ynash" tugmasi) va reyting API bitta jarayonda.
+
+Lokal: polling + SQLite. Render'da (RENDER_EXTERNAL_URL bor): webhook + Postgres (DATABASE_URL).
+Webhook kerak, chunki bepul Render servisi uxlaydi — kiruvchi so'rov uni uyg'otadi, polling esa yo'q.
+"""
 import asyncio
+import hashlib
 import os
 import sqlite3
 import time
+from contextlib import asynccontextmanager
 
 import uvicorn
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, Update, WebAppInfo
 from aiogram.utils.web_app import safe_parse_webapp_init_data
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -24,14 +30,56 @@ if os.path.exists(_env):
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 WEBAPP_URL = os.environ["WEBAPP_URL"]                    # https://<login>.github.io/<repo>/
 WEBAPP_ORIGIN = os.getenv("WEBAPP_ORIGIN", "*")          # https://<login>.github.io
+WEBHOOK_BASE = os.getenv("RENDER_EXTERNAL_URL")          # Render o'zi beradi; bo'lmasa — polling
+DATABASE_URL = os.getenv("DATABASE_URL")                 # Postgres; bo'lmasa — SQLite
+# Telegram secret_token faqat [A-Za-z0-9_-] qabul qiladi; tokendan hosil qilamiz — alohida sozlama kerak emas
+WEBHOOK_SECRET = hashlib.sha256(BOT_TOKEN.encode()).hexdigest()
 INIT_DATA_MAX_AGE = 24 * 3600
 
-# check_same_thread=False: endpointlar async, ya'ni bitta event-loop oqimida navbat bilan ishlaydi —
-# bir vaqtda ikki oqimdan murojaat bo'lmaydi; faqat loop import qilingan oqimdan farq qilishi mumkin
-db = sqlite3.connect(os.getenv("DB_PATH", "scores.db"), check_same_thread=False)
-db.execute("CREATE TABLE IF NOT EXISTS scores (user_id INTEGER PRIMARY KEY, name TEXT, score INTEGER)")
+# ---------- Ma'lumotlar bazasi ----------
+SCHEMA = "CREATE TABLE IF NOT EXISTS scores (user_id BIGINT PRIMARY KEY, name TEXT, score INTEGER)"
+TOP_SQL = "SELECT name, score FROM scores ORDER BY score DESC LIMIT 10"
+
+if DATABASE_URL:
+    import asyncpg
+
+    pool = None
+
+    async def db_init():
+        global pool
+        pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=3)
+        await pool.execute(SCHEMA)
+
+    async def db_save(uid, name, score):
+        await pool.execute(
+            "INSERT INTO scores VALUES ($1, $2, $3) ON CONFLICT (user_id) "
+            "DO UPDATE SET name = EXCLUDED.name, score = GREATEST(scores.score, EXCLUDED.score)",
+            uid, name, score,
+        )
+
+    async def db_top():
+        return [{"name": r["name"], "score": r["score"]} for r in await pool.fetch(TOP_SQL)]
+else:
+    # check_same_thread=False: endpointlar async, bitta event-loop oqimida navbat bilan ishlaydi
+    db = sqlite3.connect(os.getenv("DB_PATH", "scores.db"), check_same_thread=False)
+    db.execute(SCHEMA)
+
+    async def db_init():
+        pass
+
+    async def db_save(uid, name, score):
+        db.execute(
+            "INSERT INTO scores VALUES (?, ?, ?) ON CONFLICT(user_id) "
+            "DO UPDATE SET name = excluded.name, score = MAX(score, excluded.score)",
+            (uid, name, score),
+        )
+        db.commit()
+
+    async def db_top():
+        return [{"name": n, "score": s} for n, s in db.execute(TOP_SQL)]
 
 # ---------- Bot ----------
+bot = Bot(BOT_TOKEN)
 dp = Dispatcher()
 
 
@@ -48,9 +96,31 @@ async def start(message: Message):
     )
 
 
-# ---------- Reyting API ----------
-app = FastAPI()
+# ---------- API ----------
+@asynccontextmanager
+async def lifespan(_app):
+    await db_init()
+    if WEBHOOK_BASE:
+        await bot.set_webhook(f"{WEBHOOK_BASE}/webhook", secret_token=WEBHOOK_SECRET)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=[WEBAPP_ORIGIN], allow_methods=["GET", "POST"], allow_headers=["*"])
+
+
+@app.get("/")
+async def health():
+    return {"ok": True}
+
+
+@app.post("/webhook")
+async def webhook(request: Request, x_telegram_bot_api_secret_token: str | None = Header(None)):
+    if x_telegram_bot_api_secret_token != WEBHOOK_SECRET:  # faqat Telegram yubora oladi
+        raise HTTPException(403)
+    update = Update.model_validate(await request.json(), context={"bot": bot})
+    await dp.feed_update(bot, update)
+    return {"ok": True}
 
 
 class ScoreIn(BaseModel):
@@ -58,7 +128,6 @@ class ScoreIn(BaseModel):
     score: int = Field(ge=0, le=100_000)
 
 
-# async def: hammasi bitta event-loop oqimida ishlaydi, sqlite ulanishini oqimlar bo'lishmaydi
 @app.post("/score")
 async def post_score(body: ScoreIn):
     try:
@@ -67,24 +136,23 @@ async def post_score(body: ScoreIn):
         raise HTTPException(401, "initData noto'g'ri")
     if time.time() - data.auth_date.timestamp() > INIT_DATA_MAX_AGE or not data.user:
         raise HTTPException(401, "initData eskirgan")
-    db.execute(
-        "INSERT INTO scores VALUES (?, ?, ?) ON CONFLICT(user_id) "
-        "DO UPDATE SET name = excluded.name, score = MAX(score, excluded.score)",
-        (data.user.id, data.user.first_name, body.score),
-    )
-    db.commit()
+    await db_save(data.user.id, data.user.first_name, body.score)
     return {"ok": True}
 
 
 @app.get("/top")
 async def top():
-    rows = db.execute("SELECT name, score FROM scores ORDER BY score DESC LIMIT 10")
-    return [{"name": n, "score": s} for n, s in rows]
+    return await db_top()
 
 
 async def main():
     server = uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000"))))
-    await asyncio.gather(dp.start_polling(Bot(BOT_TOKEN)), server.serve())
+    if WEBHOOK_BASE:
+        await server.serve()
+    else:
+        # Render'da webhook o'rnatilgan bo'lsa, Telegram polling'ni "Conflict" bilan rad etadi —
+        # bir vaqtda bitta joyda ishlatish kerak
+        await asyncio.gather(dp.start_polling(bot), server.serve())
 
 
 if __name__ == "__main__":

@@ -32,6 +32,16 @@ def test_scores():
     assert c.get("/top").json() == [{"name": "Ali", "score": 7}]
 
 
+def test_webhook_secret():
+    c = TestClient(main.app)
+    upd = {"update_id": 1}  # handler'ga tegmaydigan bo'sh update
+    assert c.post("/webhook", json=upd).status_code == 403
+    assert c.post("/webhook", json=upd, headers={"X-Telegram-Bot-Api-Secret-Token": "xato"}).status_code == 403
+    ok = c.post("/webhook", json=upd, headers={"X-Telegram-Bot-Api-Secret-Token": main.WEBHOOK_SECRET})
+    assert ok.status_code == 200
+
+
 if __name__ == "__main__":
     test_scores()
+    test_webhook_secret()
     print("OK")
