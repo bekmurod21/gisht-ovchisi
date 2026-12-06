@@ -26,7 +26,9 @@ WEBAPP_URL = os.environ["WEBAPP_URL"]                    # https://<login>.githu
 WEBAPP_ORIGIN = os.getenv("WEBAPP_ORIGIN", "*")          # https://<login>.github.io
 INIT_DATA_MAX_AGE = 24 * 3600
 
-db = sqlite3.connect(os.getenv("DB_PATH", "scores.db"))
+# check_same_thread=False: endpointlar async, ya'ni bitta event-loop oqimida navbat bilan ishlaydi —
+# bir vaqtda ikki oqimdan murojaat bo'lmaydi; faqat loop import qilingan oqimdan farq qilishi mumkin
+db = sqlite3.connect(os.getenv("DB_PATH", "scores.db"), check_same_thread=False)
 db.execute("CREATE TABLE IF NOT EXISTS scores (user_id INTEGER PRIMARY KEY, name TEXT, score INTEGER)")
 
 # ---------- Bot ----------
