@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>G'isht Ovchisi</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>
+  // Reyting serveri manzili (bot/main.py). Bo'sh qolsa reyting o'chadi.
+  window.API_URL = '';
+  // Duel havolalari uchun Mini App manzili (BotFather /newapp), masalan: 'https://t.me/GishtOvchiBot/play'
+  window.APP_LINK = '';
+</script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #17212b);
+    --fg: var(--tg-theme-text-color, #ffffff);
+    --hint: var(--tg-theme-hint-color, #8b9aa7);
+    --btn: var(--tg-theme-button-color, #5288c1);
+    --btn-fg: var(--tg-theme-button-text-color, #ffffff);
+    --card: var(--tg-theme-secondary-bg-color, #232e3c);
+  }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  canvas { display: block; }
+  .screen {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px; padding: 24px;
+    text-align: center; background: var(--bg); overflow-y: auto;
+  }
+  #over { background: rgba(0, 0, 0, .75); color: #fff; }
+  .hidden { display: none !important; }
+  h1 { margin: 0; font-size: 34px; }
+  h2 { margin: 0; font-size: 28px; }
+  p { margin: 0; color: var(--hint); font-size: 17px; }
+  #over p { color: #ddd; }
+  .big { font-size: 44px; font-weight: 800; color: inherit; }
+  button {
+    min-width: 220px; padding: 15px 24px; border: 0; border-radius: 14px;
+    background: var(--btn); color: var(--btn-fg); font-size: 18px; font-weight: 700;
+  }
+  button.ghost { background: transparent; color: inherit; border: 2px solid currentColor; }
+  button:disabled { opacity: .35; }
+  #topBox { width: 100%; max-width: 320px; background: var(--card); border-radius: 14px; padding: 12px 16px; box-sizing: border-box; }
+  #topBox h3 { margin: 0 0 6px; font-size: 16px; }
+  #top { margin: 0; padding-left: 22px; text-align: left; font-size: 15px; }
+  #top li { padding: 2px 0; }
+  #top li span { float: right; font-weight: 700; }
+
+  #grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; width: 100%; max-width: 360px; }
+  #grid button { min-width: 0; padding: 10px 0; font-size: 18px; white-space: pre-line; line-height: 1.2; }
+  #grid button small { font-size: 14px; }
+  #grid { row-gap: 18px; }
+  #grid button.cur { animation: pulse 1s ease-in-out infinite alternate; }
+  @keyframes pulse { from { box-shadow: 0 0 4px var(--btn); } to { box-shadow: 0 0 18px var(--btn); transform: scale(1.06); } }
+  #packs { display: flex; gap: 6px; width: 100%; max-width: 360px; }
+  #packs button { flex: 1; min-width: 0; padding: 10px 4px; font-size: 14px; white-space: pre-line; background: var(--card); color: var(--fg); }
+  #packs button.on { background: var(--btn); color: var(--btn-fg); }
+  #gift, #daily { width: 100%; max-width: 360px; background: var(--card); color: var(--fg); font-size: 16px; }
+  #gift.ready, #daily.ready { background: #ffb020; color: #1a1200; animation: pulse 0.8s ease-in-out infinite alternate; }
+  #packLock:empty { display: none; }
+
+  #shop { justify-content: flex-start; }
+  #shop h3 { margin: 6px 0 0; }
+  .skin small { color: var(--hint); font-weight: 400; font-size: 12px; }
+  .skin .icon { font-size: 30px; }
+  .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; width: 100%; max-width: 360px; }
+  .skin { background: var(--card); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px; font-weight: 700; }
+  .skin .dot { width: 34px; height: 34px; border-radius: 50%; margin: 6px; }
+  .skin button { min-width: 0; width: 100%; padding: 9px 0; font-size: 15px; }
+
+  .row { display: flex; justify-content: space-between; align-items: center; width: 100%; max-width: 320px;
+         box-sizing: border-box; background: var(--card); border-radius: 14px; padding: 14px 16px; font-size: 18px; font-weight: 700; }
+  .row input { width: 26px; height: 26px; accent-color: var(--btn); }
+
+  /* o'yin ichidagi tugmalar */
+  #bar {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 76px;
+    display: flex; align-items: center; justify-content: center; gap: 14px; padding: 0 12px;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pw {
+    min-width: 0; width: 56px; height: 56px; padding: 0; border-radius: 50%;
+    background: #121628; border: 2px solid #ff4fa3; color: #fff; font-size: 24px; position: relative;
+    box-shadow: 0 0 10px #ff4fa3;
+  }
+  .pw small { position: absolute; right: -4px; bottom: -4px; background: #ff4fa3; border-radius: 10px; font-size: 12px; padding: 1px 6px; }
+  .pw.on { background: #ff4fa3; }
+  #slider { flex: 1; max-width: 240px; accent-color: #46e6ff; height: 32px; }
+  #recall { flex: 1; max-width: 240px; min-width: 0; background: #121628; border: 2px solid #46e6ff; box-shadow: 0 0 10px #46e6ff; color: #fff; }
+  #exit {
+    position: fixed; top: 10px; left: 10px; min-width: 0; width: 36px; height: 36px; padding: 0;
+    border-radius: 50%; background: rgba(127,127,127,.25); color: var(--fg); font-size: 16px;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="bar" class="hidden">
+  <button id="bolt" class="pw" aria-label="Chaqmoq: eng pastki qatorni yo'q qiladi">⚡<small>3</small></button>
+  <input id="slider" type="range" min="8" max="172" step="0.5" value="90" aria-label="Nishon burchagi">
+  <button id="recall" class="hidden">⤓ Qaytarish</button>
+  <button id="boost" class="pw" aria-label="Ikki baravar shar">💥<small>3</small></button>
+</div>
+<button id="exit" class="hidden" aria-label="Menyuga chiqish">✕</button>
+
+<div id="menu" class="screen">
+  <h1>🧱 G'isht Ovchisi</h1>
+  <p id="hello"></p>
+  <p>Barmoq yoki slayder bilan nishonga oling, qo'yib yuboring — sharlar uchadi.</p>
+  <button id="daily"></button>
+  <button id="playLevels">🎯 Darajalar</button>
+  <button id="playEndless" class="ghost">♾️ Cheksiz rejim</button>
+  <button id="playHundred" class="ghost">💯 100 shar</button>
+  <button id="playDuel" class="ghost">⚔️ Duel</button>
+  <button id="openShop" class="ghost">🛒 Do'kon <span id="gems"></span></button>
+  <button id="openSettings" class="ghost">⚙️ Sozlamalar</button>
+  <p id="best"></p>
+  <div id="topBox" class="hidden"><h3>🏆 Reyting (cheksiz rejim)</h3><ol id="top"></ol></div>
+</div>
+
+<div id="levels" class="screen hidden">
+  <h2>Darajalar</h2>
+  <p id="starsTotal"></p>
+  <div id="packs"></div>
+  <button id="gift"></button>
+  <p id="packLock"></p>
+  <div id="grid"></div>
+  <button id="levelsBack" class="ghost">Orqaga</button>
+</div>
+
+<div id="shop" class="screen hidden">
+  <h2>🛒 Do'kon</h2>
+  <p class="big" id="shopGems"></p>
+  <p>Olmos darajalarni o'tib, yangi yulduz yig'ib va cheksiz rejimda topiladi.</p>
+  <h3>Kuchaytirgichlar</h3>
+  <div id="powers" class="cards"></div>
+  <h3>Shar terilari</h3>
+  <div id="skins" class="cards"></div>
+  <button id="shopBack" class="ghost">Orqaga</button>
+</div>
+
+<div id="duel" class="screen hidden">
+  <h2>⚔️ Duel</h2>
+  <p id="duelInfo"></p>
+  <button id="duelAccept">⚔️ Qabul qilish</button>
+  <p>O'ynang, keyin natijangizni do'stingizga yuboring. U <b>xuddi shu g'ishtlar</b> bilan o'ynaydi —
+     kim uzoqroq bosqichgacha borsa, o'sha yutadi. Kuchaytirgichlar ishlatilmaydi. G'alaba: +20 💎.</p>
+  <button id="duelNew">🆕 Yangi duel boshlash</button>
+  <button id="duelBack" class="ghost">Orqaga</button>
+</div>
+
+<div id="settings" class="screen hidden">
+  <h2>⚙️ Sozlamalar</h2>
+  <label class="row">🔊 Ovoz <input type="checkbox" id="setSound"></label>
+  <label class="row">📳 Tebranish <input type="checkbox" id="setHaptic"></label>
+  <button id="settingsBack" class="ghost">Orqaga</button>
+</div>
+
+<div id="over" class="screen hidden">
+  <h2 id="ovTitle"></h2>
+  <p class="big" id="final"></p>
+  <p id="rec"></p>
+  <button id="share">📤 Do'stga yuborish</button>
+  <button id="next">▶️ Keyingi daraja</button>
+  <button id="again">🔄 Qayta o'ynash</button>
+  <button id="toMenu" class="ghost">Menyu</button>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
