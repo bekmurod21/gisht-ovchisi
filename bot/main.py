@@ -13,6 +13,14 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+# bot/.env dagi KALIT=qiymat qatorlarini o'qish (muhit o'zgaruvchilari ustun turadi)
+_env = os.path.join(os.path.dirname(__file__), ".env")
+if os.path.exists(_env):
+    for _line in open(_env, encoding="utf-8"):
+        _k, _, _v = _line.strip().partition("=")
+        if _k and not _k.startswith("#"):
+            os.environ.setdefault(_k.strip(), _v.strip())
+
 BOT_TOKEN = os.environ["BOT_TOKEN"]
 WEBAPP_URL = os.environ["WEBAPP_URL"]                    # https://<login>.github.io/<repo>/
 WEBAPP_ORIGIN = os.getenv("WEBAPP_ORIGIN", "*")          # https://<login>.github.io
