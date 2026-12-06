@@ -41,7 +41,15 @@ def test_webhook_secret():
     assert ok.status_code == 200
 
 
+def test_users():
+    import asyncio
+    asyncio.run(main.db_user(5, "Vali", None, "vali", 100))
+    asyncio.run(main.db_user(5, "Vali2", "Aka", None, 200))  # qayta /start: ism yangilanadi, first_seen qoladi
+    assert main.db.execute("SELECT * FROM users").fetchall() == [(5, "Vali2", "Aka", None, 100, 200)]
+
+
 if __name__ == "__main__":
     test_scores()
     test_webhook_secret()
+    test_users()
     print("OK")

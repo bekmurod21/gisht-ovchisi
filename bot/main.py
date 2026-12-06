@@ -38,6 +38,16 @@ INIT_DATA_MAX_AGE = 24 * 3600
 
 # ---------- Ma'lumotlar bazasi ----------
 SCHEMA = "CREATE TABLE IF NOT EXISTS scores (user_id BIGINT PRIMARY KEY, name TEXT, score INTEGER)"
+USERS_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, first_name TEXT, last_name TEXT, "
+    "username TEXT, first_seen BIGINT, last_seen BIGINT)"
+)
+# birinchi /start vaqti saqlanadi; ism, username va oxirgi tashrif yangilanadi
+USER_UPSERT = (
+    "INSERT INTO users VALUES ({0}1, {0}2, {0}3, {0}4, {0}5, {0}5) ON CONFLICT (user_id) DO UPDATE SET "
+    "first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name, "
+    "username = EXCLUDED.username, last_seen = EXCLUDED.last_seen"
+)
 TOP_SQL = "SELECT name, score FROM scores ORDER BY score DESC LIMIT 10"
 
 if DATABASE_URL:
@@ -49,6 +59,10 @@ if DATABASE_URL:
         global pool
         pool = await asyncpg.create_pool(DATABASE_URL, min_size=1, max_size=3)
         await pool.execute(SCHEMA)
+        await pool.execute(USERS_SCHEMA)
+
+    async def db_user(uid, first, last, username, now):
+        await pool.execute(USER_UPSERT.format("$"), uid, first, last, username, now)
 
     async def db_save(uid, name, score):
         await pool.execute(
@@ -63,6 +77,11 @@ else:
     # check_same_thread=False: endpointlar async, bitta event-loop oqimida navbat bilan ishlaydi
     db = sqlite3.connect(os.getenv("DB_PATH", "scores.db"), check_same_thread=False)
     db.execute(SCHEMA)
+    db.execute(USERS_SCHEMA)
+
+    async def db_user(uid, first, last, username, now):
+        db.execute(USER_UPSERT.format("?"), (uid, first, last, username, now))
+        db.commit()
 
     async def db_init():
         pass
@@ -85,6 +104,8 @@ dp = Dispatcher()
 
 @dp.message(CommandStart())
 async def start(message: Message):
+    u = message.from_user
+    await db_user(u.id, u.first_name, u.last_name, u.username, int(time.time()))
     kb = InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text="▶️ O'ynash", web_app=WebAppInfo(url=WEBAPP_URL)),
     ]])
